@@ -1,0 +1,115 @@
+# evey-voice — Local AI Voice Cloning & TTS
+# Dual engine: Kokoro (fast TTS) + Chatterbox (voice cloning)
+#
+# Profiles:
+#   docker compose up -d                    # auto-detect (default)
+#   docker compose --profile full up -d     # both engines (4GB+ VRAM)
+#   docker compose --profile lite up -d     # Kokoro only (CPU/any GPU)
+#
+# Ports (all localhost):
+#   3000  — Web UI
+#   8000  — API Gateway
+#   8880  — Kokoro TTS
+#   4123  — Chatterbox TTS + Voice Cloning
+
+services:
+  # ─── API Gateway ───────────────────────────────────
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: evey-voice-gateway
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - KOKORO_URL=http://kokoro:8880
+      - CHATTERBOX_URL=http://chatterbox:4123
+      - AUTH_TOKEN=${EVEY_VOICE_TOKEN:-}
+      - DATA_DIR=/data
+    volumes:
+      - evey-voice-data:/data
+    depends_on:
+      kokoro:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ─── Web UI ────────────────────────────────────────
+  ui:
+    image: nginx:alpine
+    container_name: evey-voice-ui
+    ports:
+      - "127.0.0.1:3000:80"
+    volumes:
+      - ./ui:/usr/share/nginx/html:ro
+      - ./ui/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - gateway
+    restart: unless-stopped
+
+  # ─── Kokoro TTS (lightweight, fast, CPU/GPU) ──────
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-gpu:v0.4.5
+    container_name: evey-voice-kokoro
+    environment:
+      - DEVICE=${KOKORO_DEVICE:-auto}
+    volumes:
+      - evey-voice-kokoro-cache:/app/api/src/kokoro_cache
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8880/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # ─── Chatterbox Voice Cloning (GPU required) ──────
+  chatterbox:
+    image: ghcr.io/resemble-ai/chatterbox:latest
+    container_name: evey-voice-chatterbox
+    profiles: ["full"]
+    environment:
+      - PORT=4123
+      - HOST=0.0.0.0
+      - DEVICE=cuda
+      - MODEL_CACHE_DIR=/cache
+      - VOICE_LIBRARY_DIR=/voices
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    volumes:
+      - evey-voice-chatterbox-cache:/cache
+      - evey-voice-data:/voices
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4123/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  evey-voice-data:
+    driver: local
+  evey-voice-kokoro-cache:
+    driver: local
+  evey-voice-chatterbox-cache:
+    driver: local
