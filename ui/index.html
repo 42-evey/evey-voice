@@ -248,7 +248,202 @@ function handleCloneFile(file){
   window._cloneFile=file;
 }
 
-// Placeholder — JS functionality wired in tasks #31, #32, #33
+// ─── State ───────────────────────────────────────
+var API='/api';
+var voices=[];
+var generating=false;
+
+// ─── Health polling ──────────────────────────────
+async function pollHealth(){
+  try{
+    var r=await fetch(API+'/health');
+    var d=await r.json();
+    var dot=document.getElementById('global-status');
+    var txt=document.getElementById('global-status-text');
+    var kokoro=d.engines.kokoro.status==='running';
+    var chatter=d.engines.chatterbox.status==='running';
+    if(kokoro&&chatter){dot.className='status-dot online';txt.textContent='All engines running'}
+    else if(kokoro){dot.className='status-dot online';txt.textContent='Kokoro running'}
+    else{dot.className='status-dot error';txt.textContent='Engines offline'}
+    renderEngines(d.engines,d.gpu);
+    renderSystem(d.gpu);
+  }catch(e){
+    document.getElementById('global-status').className='status-dot error';
+    document.getElementById('global-status-text').textContent='API offline';
+  }
+}
+
+// ─── Load voices ─────────────────────────────────
+async function loadVoices(){
+  try{
+    var r=await fetch(API+'/voices');
+    var d=await r.json();
+    voices=d.voices||[];
+    var sel=document.getElementById('tts-voice');
+    sel.innerHTML='';
+    if(!voices.length){sel.innerHTML='<option value="">No voices available</option>';return}
+    voices.forEach(function(v){
+      var opt=document.createElement('option');
+      opt.value=v.id;
+      opt.textContent=v.name+(v.type==='cloned'?' (cloned)':'');
+      sel.appendChild(opt);
+    });
+    document.getElementById('tts-generate').disabled=false;
+    renderVoiceLibrary();
+  }catch(e){
+    document.getElementById('tts-voice').innerHTML='<option value="">Failed to load</option>';
+  }
+}
+
+// ─── TTS Generate ────────────────────────────────
+document.getElementById('tts-generate').addEventListener('click',async function(){
+  var text=document.getElementById('tts-text').value.trim();
+  if(!text||generating)return;
+  var voice=document.getElementById('tts-voice').value;
+  var format=document.getElementById('tts-format').value;
+  var btn=this;
+
+  generating=true;
+  btn.disabled=true;
+  btn.innerHTML='<span class="spinner"></span> Generating...';
+
+  try{
+    var form=new FormData();
+    form.append('text',text);
+    form.append('voice',voice);
+    form.append('format',format);
+
+    var r=await fetch(API+'/tts',{method:'POST',body:form});
+    if(!r.ok){var err=await r.json();throw new Error(err.detail||'Generation failed')}
+
+    var blob=await r.blob();
+    var url=URL.createObjectURL(blob);
+    var audio=document.getElementById('tts-audio');
+    audio.src=url;
+    document.getElementById('tts-player').classList.add('visible');
+    audio.play();
+
+    // Download button
+    var dl=document.getElementById('tts-download');
+    dl.style.display='inline-flex';
+    dl.onclick=function(){
+      var a=document.createElement('a');
+      a.href=url;a.download='evey-voice-'+Date.now()+'.'+format;
+      a.click();
+    };
+  }catch(e){
+    alert('Error: '+e.message);
+  }finally{
+    generating=false;
+    btn.disabled=false;
+    btn.textContent='Generate';
+  }
+});
+
+// Ctrl+Enter shortcut
+document.getElementById('tts-text').addEventListener('keydown',function(e){
+  if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){
+    e.preventDefault();
+    document.getElementById('tts-generate').click();
+  }
+});
+
+// ─── Voice Library ───────────────────────────────
+function renderVoiceLibrary(){
+  var list=document.getElementById('voice-library');
+  if(!voices.length){list.innerHTML='<div style="text-align:center;color:var(--text-dim);font-size:0.82rem;padding:16px">No voices yet</div>';return}
+  list.innerHTML='';
+  voices.forEach(function(v){
+    var item=document.createElement('div');
+    item.className='voice-item';
+    var typeClass=v.type==='cloned'?'cloned':'';
+    item.innerHTML='<span class="voice-item-name">'+v.name+'</span>'+
+      '<span class="voice-item-type '+typeClass+'">'+v.engine+'</span>'+
+      (v.type==='cloned'?'<button class="btn btn-danger btn-sm" onclick="deleteVoice(\''+v.id+'\')">Delete</button>':'');
+    list.appendChild(item);
+  });
+}
+
+async function deleteVoice(id){
+  if(!confirm('Delete this voice?'))return;
+  try{
+    var r=await fetch(API+'/voices/'+encodeURIComponent(id),{method:'DELETE'});
+    if(r.ok)loadVoices();
+    else alert('Failed to delete');
+  }catch(e){alert('Error: '+e.message)}
+}
+
+// ─── Voice Cloning ───────────────────────────────
+document.getElementById('clone-btn').addEventListener('click',async function(){
+  if(!window._cloneFile)return;
+  var btn=this;
+  btn.disabled=true;
+  btn.innerHTML='<span class="spinner"></span> Cloning...';
+
+  try{
+    var form=new FormData();
+    form.append('audio',window._cloneFile);
+    var name=document.getElementById('clone-name').value.trim();
+    if(name)form.append('name',name);
+
+    var r=await fetch(API+'/clone',{method:'POST',body:form});
+    if(!r.ok){var err=await r.json();throw new Error(err.detail||'Clone failed')}
+    var d=await r.json();
+    alert('Voice cloned: '+d.name);
+    loadVoices();
+    // Reset
+    window._cloneFile=null;
+    document.getElementById('clone-preview').classList.remove('visible');
+    document.getElementById('clone-name').value='';
+  }catch(e){
+    alert('Error: '+e.message);
+  }finally{
+    btn.disabled=false;
+    btn.textContent='Clone Voice';
+  }
+});
+
+// ─── Settings / Engines ──────────────────────────
+function renderEngines(engines,gpu){
+  var el=document.getElementById('engine-list');
+  el.innerHTML='';
+  [{name:'Kokoro',key:'kokoro',desc:'Fast TTS with 54 voice presets. CPU/GPU.'},
+   {name:'Chatterbox',key:'chatterbox',desc:'Voice cloning from audio samples. GPU required.'}
+  ].forEach(function(e){
+    var status=engines[e.key]||{status:'unknown'};
+    var color=status.status==='running'?'var(--accent)':status.status==='stopped'?'var(--danger)':'#555';
+    el.innerHTML+='<div class="engine"><div class="engine-dot" style="background:'+color+'"></div>'+
+      '<div class="engine-info"><div class="engine-name">'+e.name+'</div>'+
+      '<div class="engine-desc">'+e.desc+' Status: '+status.status+'</div></div></div>';
+  });
+}
+
+function renderSystem(gpu){
+  var el=document.getElementById('system-info');
+  if(!gpu)return;
+  el.innerHTML=''+
+    '<div class="status-card"><div class="status-card-label">GPU</div><div class="status-card-value">'+gpu.name+'</div></div>'+
+    '<div class="status-card"><div class="status-card-label">VRAM</div><div class="status-card-value">'+(gpu.vram_mb?Math.round(gpu.vram_mb/1024)+'GB':'N/A')+'</div></div>'+
+    '<div class="status-card"><div class="status-card-label">Profile</div><div class="status-card-value green">'+gpu.profile+'</div></div>'+
+    '<div class="status-card"><div class="status-card-label">CUDA</div><div class="status-card-value">'+(gpu.cuda_version||'N/A')+'</div></div>';
+}
+
+// ─── Update check ────────────────────────────────
+document.getElementById('btn-update').addEventListener('click',async function(){
+  this.disabled=true;this.textContent='Checking...';
+  try{
+    var r=await fetch(API+'/update/check',{method:'POST'});
+    var d=await r.json();
+    if(d.update_available)alert('Update available: v'+d.latest+' (current: v'+d.current+')');
+    else alert('Up to date (v'+d.current+')');
+  }catch(e){alert('Failed to check: '+e.message)}
+  finally{this.disabled=false;this.textContent='Check for Updates'}
+});
+
+// ─── Init ────────────────────────────────────────
+pollHealth();
+loadVoices();
+setInterval(pollHealth,10000);
 console.log('evey-voice UI loaded');
 </script>
 </body>
