@@ -77,7 +77,9 @@ services:
 
   # ─── Chatterbox Voice Cloning (GPU required) ──────
   chatterbox:
-    image: ghcr.io/resemble-ai/chatterbox:latest
+    build:
+      context: ./engines/chatterbox
+      dockerfile: Dockerfile
     container_name: evey-voice-chatterbox
     profiles: ["full"]
     environment:

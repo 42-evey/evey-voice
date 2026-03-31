@@ -13,7 +13,6 @@ Endpoints:
   POST /api/update/check     Check for updates
 """
 
-import hashlib
 import os
 import time
 import uuid
@@ -21,9 +20,9 @@ from pathlib import Path
 from typing import Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Header, UploadFile, File, Form
+from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, JSONResponse
+from fastapi.responses import Response
 
 from gpu_detect import detect_gpu, to_dict
 
@@ -60,7 +59,8 @@ def get_gpu_info():
     return _gpu_info
 
 
-def check_auth(authorization: Optional[str] = Header(None)):
+async def check_auth(authorization: Optional[str] = Header(None)):
+    """Dependency — validates auth token on mutating endpoints."""
     if not AUTH_TOKEN:
         return
     if not authorization or authorization.replace("Bearer ", "") != AUTH_TOKEN:
@@ -141,6 +141,7 @@ async def generate_tts(
     text: str = Form(...),
     voice: str = Form("af_bella"),
     format: str = Form("wav"),
+    _auth=Depends(check_auth),
 ):
     if not text.strip():
         raise HTTPException(400, "Text is required")
@@ -192,6 +193,7 @@ async def generate_tts(
 async def clone_voice(
     audio: UploadFile = File(...),
     name: str = Form(None),
+    _auth=Depends(check_auth),
 ):
     # Validate file
     if not audio.filename:
@@ -234,7 +236,7 @@ async def clone_voice(
 # ─── Voice Management ───────────────────────────────
 
 @app.delete("/api/voices/{voice_id}")
-async def delete_voice(voice_id: str):
+async def delete_voice(voice_id: str, _auth=Depends(check_auth)):
     if not voice_id.startswith("cloned:"):
         raise HTTPException(400, "Can only delete cloned voices")
 

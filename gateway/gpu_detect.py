@@ -55,13 +55,8 @@ def detect_nvidia() -> Optional[GPUInfo]:
         # Determine CUDA version from driver
         cuda_version = None
         try:
-            r2 = subprocess.run(
-                ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
-                capture_output=True, text=True, timeout=5,
-            )
-            driver_ver = r2.stdout.strip()
-            # Map driver version to CUDA version (approximate)
-            major = int(driver_ver.split(".")[0])
+            # driver already parsed from first nvidia-smi call
+            major = int(driver.split(".")[0])
             if major >= 570:
                 cuda_version = "12.8"
             elif major >= 550:
