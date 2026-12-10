@@ -57,7 +57,7 @@ evey-voice runs two TTS engines and picks the right one for the job:
 | **Startup** | Instant | 30-60s |
 | **Cloning** | No | Yes |
 
-The installer detects your GPU and enables the right engines automatically.
+The installer detects your GPU and picks a profile. It uses `full` only when `./engines/chatterbox` is there (next paragraph); otherwise it says so and continues with Kokoro only.
 
 Chatterbox is not included in this repository: the `full` profile in `docker-compose.yml` builds it from `./engines/chatterbox`, a directory with a `Dockerfile` that you have to supply. The gateway talks to it over HTTP at `CHATTERBOX_URL` (default `http://chatterbox:4123`) using `/health`, `/v1/voices`, `/v1/voices/add` and `/v1/audio/speech`; without it only Kokoro text-to-speech works.
 
@@ -65,7 +65,7 @@ Chatterbox is not included in this repository: the `full` profile in `docker-com
 
 | GPU | Profile | Engines |
 |-----|---------|---------|
-| NVIDIA RTX 2000+ (4GB+ VRAM) | `full` | Kokoro + Chatterbox |
+| NVIDIA RTX 2000+ (4GB+ VRAM) | `full` | Kokoro + Chatterbox (needs `./engines/chatterbox`, see [Dual Engine](#dual-engine)) |
 | NVIDIA GTX / low VRAM | `lite` | Kokoro (GPU accelerated) |
 | AMD (ROCm) | `lite` | Kokoro |
 | Apple Silicon (M1/M2/M3/M4) | `lite` | Kokoro (MPS) |
@@ -129,7 +129,7 @@ docker compose down
 # Update
 git pull && docker compose pull && docker compose up -d
 
-# Enable voice cloning (if you skipped it during install)
+# Enable voice cloning (needs ./engines/chatterbox, see "Dual Engine" above)
 docker compose --profile full up -d
 ```
 
