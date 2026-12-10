@@ -59,6 +59,8 @@ evey-voice runs two TTS engines and picks the right one for the job:
 
 The installer detects your GPU and enables the right engines automatically.
 
+Chatterbox is not included in this repository: the `full` profile in `docker-compose.yml` builds it from `./engines/chatterbox`, a directory with a `Dockerfile` that you have to supply. The gateway talks to it over HTTP at `CHATTERBOX_URL` (default `http://chatterbox:4123`) using `/health`, `/v1/voices`, `/v1/voices/add` and `/v1/audio/speech`; without it only Kokoro text-to-speech works.
+
 ## GPU Compatibility
 
 | GPU | Profile | Engines |
