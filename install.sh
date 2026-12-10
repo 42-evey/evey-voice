@@ -196,6 +196,13 @@ else
   cd "$INSTALL_DIR"
 fi
 
+# The full profile builds Chatterbox from ./engines/chatterbox, which this repo does not ship
+if [ "$PROFILE" = "full" ] && [ ! -f engines/chatterbox/Dockerfile ]; then
+  warn "Chatterbox is missing: no ./engines/chatterbox/Dockerfile in $INSTALL_DIR"
+  warn "Voice cloning needs it (see README, Dual Engine). Continuing with ${YELLOW}lite${NC} — Kokoro TTS only"
+  PROFILE="lite"
+fi
+
 # ─── Step 5: Configure ──────────────────────────
 step "Configuring"
 
@@ -221,12 +228,19 @@ if [ "$PROFILE" = "full" ]; then
   ok "Images pulled"
   $COMPOSE_CMD --profile full up -d 2>/dev/null &
   spin $! "Starting services..."
+  wait $! || UP_FAILED="$COMPOSE_CMD --profile full up -d"
 else
   $COMPOSE_CMD pull 2>/dev/null &
   spin $! "Pulling images..."
   ok "Images pulled"
   $COMPOSE_CMD up -d 2>/dev/null &
   spin $! "Starting services..."
+  wait $! || UP_FAILED="$COMPOSE_CMD up -d"
+fi
+if [ -n "${UP_FAILED:-}" ]; then
+  fail "Services did not start: the build or start failed"
+  echo -e "  See the error: ${DIM}cd $INSTALL_DIR && $UP_FAILED${NC}"
+  exit 1
 fi
 ok "Services started"
 
