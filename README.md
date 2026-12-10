@@ -148,7 +148,7 @@ git clone https://github.com/42-evey/evey-voice.git
 cd evey-voice
 
 # Run tests
-pip install fastapi httpx pytest
+pip install fastapi httpx pytest python-multipart uvicorn
 pytest tests/ -v
 
 # Run gateway locally
